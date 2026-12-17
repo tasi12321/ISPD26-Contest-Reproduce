@@ -5,3 +5,8 @@
 
 # Evaluation outputs written next to scripts/<design>/eval.sh
 /scripts/*/TCP_*/
+
+# Run directories from repro/*.sh (logs, DEF/V outputs). Summaries that matter
+# are copied into repro/data/.
+/results/
+__pycache__/

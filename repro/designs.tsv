@@ -1,0 +1,13 @@
+design	family	folder	top	multiplier
+aes_cipher_top	aes_cipher_top	TCP_250_UTIL_0.40	aes_cipher_top	1.0
+aes_cipher_top_v2	aes_cipher_top	TCP_200_UTIL_0.40	aes_cipher_top	1.0
+ariane_h1	ariane	TCP_800_UTIL_0.60	ariane	1.2
+ariane_h2	ariane	TCP_850_UTIL_0.50	ariane	1.2
+ariane	ariane	TCP_900_UTIL_0.30	ariane	1.2
+ariane_v2	ariane	TCP_950_UTIL_0.45	ariane	1.2
+bsg_chip_h1	bsg_chip	TCP_1150_UTIL_0.50	bsg_chip	1.5
+bsg_chip_h2	bsg_chip	TCP_1250_UTIL_0.50	bsg_chip	1.5
+bsg_chip	bsg_chip	TCP_1200_UTIL_0.30	bsg_chip	1.5
+bsg_chip_v2	bsg_chip	TCP_1300_UTIL_0.50	bsg_chip	1.5
+jpeg_encoder	jpeg_encoder	TCP_350_UTIL_0.70	jpeg_encoder	1.0
+jpeg_encoder_v2	jpeg_encoder	TCP_450_UTIL_0.65	jpeg_encoder	1.0
