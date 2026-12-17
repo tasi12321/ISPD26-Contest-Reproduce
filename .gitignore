@@ -1,0 +1,7 @@
+# Benchmark data is too large for git (several files > 100 MB).
+# Download from https://vlsicad.ucsd.edu/ISPD26-Contest/ispd26.html and
+# verify with:  sha256sum -c Benchmarks/SHA256SUMS   (run from repo root)
+/Benchmarks/*/
+
+# Evaluation outputs written next to scripts/<design>/eval.sh
+/scripts/*/TCP_*/
