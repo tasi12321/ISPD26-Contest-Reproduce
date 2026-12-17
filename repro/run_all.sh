@@ -4,7 +4,7 @@
 #   repro/run_all.sh preopt   [-j N] [design ...]   -> results/preopt/<design>/  (pre_opt metrics)
 # With no designs, runs all 12, largest first. Progress goes to results/<kind>/_progress.log.
 # Note: runtimes measured with -j > 1 are perturbed by the other jobs.
-# Memory: bsg_chip* runs peak at 27-36 GB each (global route); on a 64 GB host run
+# Memory: bsg_chip* runs peak at 15-44 GB each (global route); on a 64 GB host run
 # them strictly one at a time (-j 1).
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

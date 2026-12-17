@@ -14,7 +14,7 @@ from a different machine than the organizers', so the runtime term is the
 least portable part of the score.
 
 Label mapping: the README rows named ariane_h1 / ariane_h2 match
-Benchmarks/ariane_h2 / ariane_h1 (swapped). LABEL_MAP translates README
+Benchmarks/ariane_h2 / ariane_h1 (swapped), and likewise for bsg_chip_h1 / h2. LABEL_MAP translates README
 names to benchmark folder names.
 """
 import argparse
@@ -27,7 +27,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import score as S  # noqa: E402
 
-LABEL_MAP = {"ariane_h1": "ariane_h2", "ariane_h2": "ariane_h1"}
+LABEL_MAP = {"ariane_h1": "ariane_h2", "ariane_h2": "ariane_h1",
+             "bsg_chip_h1": "bsg_chip_h2", "bsg_chip_h2": "bsg_chip_h1"}
 RSZ_PUBLISHED_TOTAL = 1107.55
 
 
