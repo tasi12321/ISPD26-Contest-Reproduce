@@ -24,7 +24,7 @@ RSZ baseline、評估、等價檢查與算分。
 | `score.py` | `collect`（run 目錄 → 指標表）與 `score`（指標表 → 分數） |
 | `calibrate.py` | 用 README 公開排行榜檢查算分公式 |
 | `make_reference.py` | 產生 `data/reference.csv`（算分用的基準值） |
-| `data/reference.csv` | 每個設計的基準：pre_opt 指標、RSZ runtime、基準位移；`source` 欄標明來源 |
+| `data/reference.csv` | 每個設計的基準：pre_opt 指標、RSZ runtime、基準位移；`source` 欄標明來源。不在 repo 裡，需先用 `make_reference.py` 產生 |
 | `data/preopt.csv`, `data/baseline.csv` | 本機量測的 pre_opt 與 RSZ baseline 指標 |
 | `data/leaderboard_final.csv` | README 三隊公開數據 |
 
@@ -37,13 +37,13 @@ repro/docker.sh repro/run_flow.sh baseline aes_cipher_top results/baseline/aes_c
 # 評估自己的解，最後的參數是工具本身的 runtime（秒）
 repro/evaluate_solution.sh ariane_v2 my.def my.v results/mytool/ariane_v2 812
 
+# 第一次算分前，先產生基準表 repro/data/reference.csv（二選一）
+python3 repro/make_reference.py path/to/Baseline.xlsx         # 主辦單位的評分表（建議）
+python3 repro/make_reference.py path/to/cal_total_score.py    # 參賽隊伍的腳本
+
 # 算分
 python3 repro/score.py collect results/mytool -o mytool.csv
 python3 repro/score.py score mytool.csv              # 預設 --ref repro/data/reference.csv
-
-# 重新產生基準表（cal_total_score.py 來自 github.com/ISPD26/ISPD26-Contest
-# 開發分支的 solution/test/，含 h1/h2）
-python3 repro/make_reference.py path/to/cal_total_score.py
 ```
 
 ## 算分與已知差異
@@ -55,7 +55,7 @@ python3 repro/make_reference.py path/to/cal_total_score.py
    - RSZ 的 tool/flow runtime
    - 主辦單位算出的每個設計 RSZ 分數（`rsz_score` 欄）
 
-   設計名稱是比賽的命名。xlsx 檔沒有放進 repo，只放了導出的數值。
+   設計名稱是比賽的命名。xlsx 檔和導出的 `reference.csv` 都不放進 repo。
 2. **參賽隊伍的腳本**（`source=contest*`）：[ISPD26/ISPD26-Contest](https://github.com/ISPD26/ISPD26-Contest) 的
    `solution/test/cal_total_score.py`。
    - main 分支有 8 個公開設計；開發分支加上了 h1/h2。

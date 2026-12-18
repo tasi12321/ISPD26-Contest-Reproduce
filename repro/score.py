@@ -156,6 +156,9 @@ def cmd_collect(a):
 
 # ---------------------------------------------------------------- score
 def read_table(path):
+    if not Path(path).exists() and Path(path).name == "reference.csv":
+        sys.exit(f"{path} not found: generate it first with\n"
+                 f"  python3 repro/make_reference.py <Baseline.xlsx | cal_total_score.py>")
     with open(path) as f:
         rows = {}
         for r in csv.DictReader(f):
