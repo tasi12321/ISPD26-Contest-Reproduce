@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Build repro/data/reference.csv: the per-design values every score is normalised by.
 
-    python3 repro/make_reference.py <path/to/cal_total_score.py> [-o repro/data/reference.csv]
+    python3 repro/make_reference.py <Baseline.xlsx | cal_total_score.py> [-o repro/data/reference.csv]
 
 Sources, recorded per row in the `source` column:
+  beta_xlsx the organizers' "Beta submission evaluation results" workbook
+            (sheet "Design Metrics"): pre_opt rows give the reference metrics
+            and displacement, "OpenROAD RSZ" rows give the RSZ tool/flow
+            runtimes and the organizers' per-design RSZ score (rsz_score). All
+            12 designs, under the contest's names. Preferred: with it the
+            leaderboard and the RSZ total 1107.55 are reproduced exactly.
   contest   the `baseline` dict of solution/test/cal_total_score.py in
             https://github.com/ISPD26/ISPD26-Contest: pre_opt metrics, the
             organizers' RSZ tool/flow runtimes, and the reference displacement.
@@ -30,6 +36,8 @@ import argparse
 import ast
 import csv
 import sys
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -37,7 +45,8 @@ sys.path.insert(0, str(HERE))
 from score import CONTEST_TO_BENCH  # noqa: E402
 COLS = ["design", "source", "tns", "dyn_power_mw", "leak_power_mw",
         "cap_over_sum", "slew_over_sum", "fanout_over_sum",
-        "max_gr_overflow", "total_gr_overflow", "tool_runtime", "flow_runtime", "avg_disp"]
+        "max_gr_overflow", "total_gr_overflow", "tool_runtime", "flow_runtime", "avg_disp",
+        "rsz_score"]
 # TOOL_SCALE: organizers' RSZ tool runtime / ours, median over the 8 public designs.
 # FLOW_SCALE: fitted to the leaderboard before the contest flow runtimes were known.
 TOOL_SCALE, FLOW_SCALE = 1.42, 1.25
@@ -55,13 +64,66 @@ def contest_values(path):
     raise SystemExit(f"{path}: no top-level `baseline = {{...}}`")
 
 
+def xlsx_rows(path, sheet):
+    """Rows of one worksheet as lists of cell values (str), standard library only."""
+    m = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    rel = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+    z = zipfile.ZipFile(path)
+    shared = []
+    if "xl/sharedStrings.xml" in z.namelist():
+        shared = ["".join(t.text or "" for t in si.iter(m + "t"))
+                  for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(m + "si")]
+    targets = {r.get("Id"): r.get("Target") for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))}
+    sh = next(s for s in ET.fromstring(z.read("xl/workbook.xml")).iter(m + "sheet") if s.get("name") == sheet)
+    target = targets[sh.get(rel)].lstrip("/")
+    root = ET.fromstring(z.read(target if target.startswith("xl/") else "xl/" + target))
+    rows = []
+    for row in root.iter(m + "row"):
+        vals = {}
+        for c in row.iter(m + "c"):
+            col = "".join(ch for ch in c.get("r") if ch.isalpha())
+            v = c.find(m + "v")
+            if v is not None:
+                vals[col] = shared[int(v.text)] if c.get("t") == "s" else v.text
+            elif c.find(m + "is") is not None:
+                vals[col] = "".join(t.text or "" for t in c.iter(m + "t"))
+        rows.append(vals)
+    return rows
+
+
+def beta_xlsx_values(path):
+    """{contest design name: {cal_total_score.py keys..., rsz_score}} from the workbook."""
+    rows = xlsx_rows(path, "Design Metrics")
+    head = rows[0]
+    col = {v: k for k, v in head.items()}
+    out, team = {}, None
+    for r in rows[1:]:
+        team = r.get("A") or team
+        d = r.get(col["design_name"])
+        if not d:
+            continue
+        g = lambda name: float(r[col[name]])  # noqa: E731
+        e = out.setdefault(d, {})
+        if team == "pre_opt":
+            e.update(tns=g("tns (ns)"), dpower=g("dynamic_power"), lpower=g("leakage_power"),
+                     cap_over_sum=g("cap_over_sum"), slew_over_sum=g("slew_over_sum"),
+                     fanout_over_sum=g("fanout_over_sum"), max_gr_overflow=g("max_gr_overflow"),
+                     total_gr_overflow=g("total_gr_overflow"), displacement=g("avg_disp_dbu"))
+        elif team == "OpenROAD RSZ":
+            e.update(tool_runtime=g("tool_runtime"), flow_runtime=g("flow_runtime"),
+                     rsz_score=g("design_score"))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("contest_script")
+    ap.add_argument("source", help="Baseline.xlsx (organizers' workbook) or cal_total_score.py")
     ap.add_argument("-o", "--out", default=str(HERE / "data/reference.csv"))
     a = ap.parse_args()
 
-    contest = {CONTEST_TO_BENCH.get(k, k): v for k, v in contest_values(a.contest_script).items()}
+    xlsx = a.source.endswith(".xlsx")
+    raw = beta_xlsx_values(a.source) if xlsx else contest_values(a.source)
+    contest = {CONTEST_TO_BENCH.get(k, k): v for k, v in raw.items()}
     pre = {r["design"]: r for r in csv.DictReader(open(HERE / "data/preopt.csv"))}
     base = {r["design"]: r for r in csv.DictReader(open(HERE / "data/baseline.csv"))}
     designs = [r["design"] for r in csv.DictReader(open(HERE / "designs.tsv"), delimiter="\t")]
@@ -74,13 +136,15 @@ def main():
                 ours = float(pre[d]["tns"])
                 if abs(c["tns"] - ours) > 0.01 * abs(ours):
                     raise SystemExit(f"{d}: contest TNS0 {c['tns']} != our pre_opt {ours}: wrong name mapping?")
-            row = {"design": d, "source": "contest", "tns": c["tns"],
+            row = {"design": d, "source": "beta_xlsx" if xlsx else "contest", "tns": c["tns"],
                    "dyn_power_mw": c["dpower"] / 1e9, "leak_power_mw": c["lpower"] / 1e9,  # pW -> mW
                    **{k: c[k] for k in ("cap_over_sum", "slew_over_sum", "fanout_over_sum",
                                         "max_gr_overflow", "total_gr_overflow",
                                         "tool_runtime", "flow_runtime")},
-                   "avg_disp": c["displacement"]}
-            if d in RUNTIME_FIT:
+                   "avg_disp": c["displacement"], "rsz_score": c.get("rsz_score", "")}
+            if xlsx:
+                pass
+            elif d in RUNTIME_FIT:
                 row["tool_runtime"], row["flow_runtime"] = RUNTIME_FIT[d]
                 row["source"] = "contest+runtime_fit"
             elif not row["tool_runtime"]:
@@ -93,7 +157,7 @@ def main():
                          **{k: p[k] for k in COLS[2:10]},
                          "tool_runtime": round(float(base[d]["tool_runtime"]) * TOOL_SCALE, 1),
                          "flow_runtime": round(float(base[d]["flow_runtime"]) * FLOW_SCALE, 1),
-                         "avg_disp": 0})
+                         "avg_disp": 0, "rsz_score": ""})
         else:
             print(f"make_reference: {d}: no data, skipped")
     with open(a.out, "w", newline="") as f:

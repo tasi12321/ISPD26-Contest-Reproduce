@@ -48,25 +48,27 @@ python3 repro/make_reference.py path/to/cal_total_score.py
 
 ## 算分與已知差異
 
-公式以 [ISPD26/ISPD26-Contest](https://github.com/ISPD26/ISPD26-Contest) 的
-`solution/test/cal_total_score.py` 為起點，權重同 PDF 3.3 節。注意這是參賽隊伍寫的腳本，不是主辦單位的；
-和公開排行榜對不上的地方已依排行榜修正（見下方第 3 點）。基準值放在 `data/reference.csv`：
+基準值放在 `data/reference.csv`，由 `make_reference.py` 產生，優先順序如下：
 
-- 8 個公開設計（`source=contest`）：用 main 分支（b5ae2c1）腳本的值，包括 pre_opt 指標、
-  官方機器的 RSZ runtime，以及基準位移。
-- 4 個 h1/h2 設計（`source=contest+runtime_fit`）：pre_opt 指標用 開發分支
-  （b7fbb9f）的腳本。該腳本的 tool runtime 是 0（直接用會除以零），flow runtime 也和排行榜
-  對不上，所以兩個 RSZ runtime 都改用 `calibrate.py --fit-runtime` 從三隊公開分數反推的值
-  （`make_reference.py` 的 `RUNTIME_FIT`）。用同樣方法反推 8 個公開設計，能還原腳本中的
-  runtime（誤差 ≤ 4%），所以這個方法可信。
-- 腳本裡完全沒有的設計會標 `source=measured`，用本機量測值。
+1. **主辦單位的 Beta 評分表（`source=beta_xlsx`，建議用這個）**：工作表 "Design Metrics" 有：
+   - 12 個設計的 pre_opt 指標與基準位移
+   - RSZ 的 tool/flow runtime
+   - 主辦單位算出的每個設計 RSZ 分數（`rsz_score` 欄）
 
-以 `calibrate.py` 對 README 的 36 列公開數據比對：
+   設計名稱是比賽的命名。xlsx 檔沒有放進 repo，只放了導出的數值。
+2. **參賽隊伍的腳本**（`source=contest*`）：[ISPD26/ISPD26-Contest](https://github.com/ISPD26/ISPD26-Contest) 的
+   `solution/test/cal_total_score.py`。
+   - main 分支有 8 個公開設計；開發分支加上了 h1/h2。
+   - h1/h2 的 RSZ runtime 在腳本中不對，改用 `RUNTIME_FIT`（從排行榜反推的值）。
+   - 反推值和 Beta 評分表的實際值相差 ≤ 3%。
 
-- 36 列誤差 RMS 0.004 分，最大 0.02，只剩四捨五入。
-- RSZ 自己的總分是 1106.64，README 公布 1107.55，差 0.91。RSZ 的 runtime 項依定義是 0，
-  所以這個差距不是 runtime 造成的。位移只佔 −0.17，而且方向相反。剩下的應該是本機 RSZ 跑出的
-  TNS / power 和官方那次不同。README 只公布總分，無法再細分。
+公式的權重同 PDF 3.3 節，形式則依排行榜修正（見下方第 3 點）。用 Beta 評分表當基準時：
+
+- **RSZ**：12 個設計逐一和主辦單位的 RSZ 分數比對，差距都 ≤ 0.002；總分 1107.5507，官方 1107.5531。
+  - 本機 RSZ 跑出的 TNS、功耗和評分表完全相同。
+  - ariane 差 0.002，是因為本機 cap 0.01、評分表 0.0。
+  - 評分表裡 RSZ 的位移記為 0，`calibrate.py` 照做。
+- **三隊公開分數**：36 列誤差 RMS 0.003 分，最大 0.02，只剩四捨五入。
 
 比對中的發現：
 

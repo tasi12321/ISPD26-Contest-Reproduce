@@ -46,17 +46,21 @@ def main():
     designs = S.load_designs()
     ref, base = S.read_table(a.ref), S.read_table(a.baseline)
 
-    # RSZ baseline itself: R = 0 by definition (RSZ is the runtime reference).
+    # RSZ baseline itself: R = 0 by definition (RSZ is the runtime reference),
+    # and the organizers' workbook records its displacement as 0.
     tot, n = 0.0, 0
-    print("RSZ baseline per design:")
+    print("RSZ baseline per design:        ours  organizers   diff")
     for d, info in designs.items():
         if d in ref and d in base:
-            rsz = {**base[d], "tool_runtime": ref[d]["tool_runtime"], "flow_runtime": ref[d]["flow_runtime"]}
+            rsz = {**base[d], "tool_runtime": ref[d]["tool_runtime"],
+                   "flow_runtime": ref[d]["flow_runtime"], "avg_disp": 0.0}
             sc, t = S.design_score(rsz, ref[d], p)
             tot += float(info["multiplier"]) * sc
             n += 1
-            print(f"  {d:18s} {sc:8.2f}")
-    print(f"RSZ total over {n} designs: {tot:.2f}   (published, 12 designs: {RSZ_PUBLISHED_TOTAL})\n")
+            org = ref[d].get("rsz_score")
+            cmp = f"{org:11.4f} {org - sc:+7.4f}" if isinstance(org, float) else ""
+            print(f"  {d:26s} {sc:9.4f} {cmp}")
+    print(f"RSZ total over {n} designs: {tot:.4f}   (published, 12 designs: {RSZ_PUBLISHED_TOTAL})\n")
 
     rows = list(csv.DictReader(open(HERE / "data/leaderboard_final.csv")))
     by_design = {}
