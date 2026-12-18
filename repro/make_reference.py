@@ -5,7 +5,8 @@
 
 Sources, recorded per row in the `source` column:
   beta_xlsx the organizers' "Beta submission evaluation results" workbook
-            (sheet "Design Metrics"): pre_opt rows give the reference metrics
+            (sheet "Design Metrics", or "Design Scores" in the later Alpha+Beta
+            workbook; the numbers are the same): pre_opt rows give the reference metrics
             and displacement, "OpenROAD RSZ" rows give the RSZ tool/flow
             runtimes and the organizers' per-design RSZ score (rsz_score). All
             12 designs, under the contest's names. Preferred: with it the
@@ -74,7 +75,10 @@ def xlsx_rows(path, sheet):
         shared = ["".join(t.text or "" for t in si.iter(m + "t"))
                   for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(m + "si")]
     targets = {r.get("Id"): r.get("Target") for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))}
-    sh = next(s for s in ET.fromstring(z.read("xl/workbook.xml")).iter(m + "sheet") if s.get("name") == sheet)
+    sh = next((s for s in ET.fromstring(z.read("xl/workbook.xml")).iter(m + "sheet")
+               if s.get("name") in sheet), None)
+    if sh is None:
+        raise SystemExit(f"{path}: no sheet named any of {sheet}")
     target = targets[sh.get(rel)].lstrip("/")
     root = ET.fromstring(z.read(target if target.startswith("xl/") else "xl/" + target))
     rows = []
@@ -93,12 +97,13 @@ def xlsx_rows(path, sheet):
 
 def beta_xlsx_values(path):
     """{contest design name: {cal_total_score.py keys..., rsz_score}} from the workbook."""
-    rows = xlsx_rows(path, "Design Metrics")
+    # Beta-only workbook: "Design Metrics"; Alpha+Beta workbook: "Design Scores".
+    rows = xlsx_rows(path, ("Design Metrics", "Design Scores"))
     head = rows[0]
     col = {v: k for k, v in head.items()}
     out, team = {}, None
     for r in rows[1:]:
-        team = r.get("A") or team
+        team = " ".join((r.get("A") or "").split()) or team  # "OpenROAD \nResizer" -> "OpenROAD Resizer"
         d = r.get(col["design_name"])
         if not d:
             continue
@@ -109,7 +114,7 @@ def beta_xlsx_values(path):
                      cap_over_sum=g("cap_over_sum"), slew_over_sum=g("slew_over_sum"),
                      fanout_over_sum=g("fanout_over_sum"), max_gr_overflow=g("max_gr_overflow"),
                      total_gr_overflow=g("total_gr_overflow"), displacement=g("avg_disp_dbu"))
-        elif team == "OpenROAD RSZ":
+        elif team in ("OpenROAD RSZ", "OpenROAD Resizer"):
             e.update(tool_runtime=g("tool_runtime"), flow_runtime=g("flow_runtime"),
                      rsz_score=g("design_score"))
     return out
