@@ -25,8 +25,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import score as S  # noqa: E402
 
-LABEL_MAP = {"ariane_h1": "ariane_h2", "ariane_h2": "ariane_h1",
-             "bsg_chip_h1": "bsg_chip_h2", "bsg_chip_h2": "bsg_chip_h1"}
+LABEL_MAP = S.CONTEST_TO_BENCH
 RSZ_PUBLISHED_TOTAL = 1107.55
 
 

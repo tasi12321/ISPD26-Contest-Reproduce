@@ -42,6 +42,12 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 from displacement import displacement  # noqa: E402
 
+# The contest (README leaderboard, cal_total_score.py) names the hidden designs
+# the other way round from the Benchmarks/ folders: contest "ariane_h1" is
+# Benchmarks/ariane_h2 (TNS0 -45407.98), and likewise for bsg_chip_h1 / h2.
+CONTEST_TO_BENCH = {"ariane_h1": "ariane_h2", "ariane_h2": "ariane_h1",
+                    "bsg_chip_h1": "bsg_chip_h2", "bsg_chip_h2": "bsg_chip_h1"}
+
 TABLE_COLS = ["design", "legal", "tns", "dyn_power_mw", "leak_power_mw",
               "cap_over_sum", "slew_over_sum", "fanout_over_sum",
               "max_gr_overflow", "total_gr_overflow",

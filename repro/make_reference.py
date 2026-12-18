@@ -5,27 +5,37 @@
 
 Sources, recorded per row in the `source` column:
   contest   the `baseline` dict of solution/test/cal_total_score.py in
-            https://github.com/ISPD26/ISPD26-Contest (8 public designs): pre_opt
-            metrics, the organizers' RSZ tool/flow runtimes, and the reference
-            displacement. With these the published leaderboard is reproduced to
-            within ~0.3 points (repro/calibrate.py). For aes_cipher_top_v2 and
-            jpeg_encoder_v2 they differ from our own pre_opt measurement.
-  measured  designs the script does not cover (the hidden h1/h2 designs):
-            repro/data/preopt.csv metrics, RSZ runtimes from
-            repro/data/baseline.csv scaled by 1.30 (tool) / 1.25 (flow) to the
-            organizers' machine, displacement 0.
+            https://github.com/ISPD26/ISPD26-Contest: pre_opt metrics, the
+            organizers' RSZ tool/flow runtimes, and the reference displacement.
+            The main branch covers the 8 public designs; the
+            development branch adds the 4 hidden h1/h2 designs (under
+            the contest's names, see score.CONTEST_TO_BENCH) but with
+            tool_runtime 0. For aes_cipher_top_v2 and jpeg_encoder_v2 the values
+            differ from our own pre_opt measurement.
+  +tool_est the contest row has no tool runtime: the RSZ tool runtime from
+            repro/data/baseline.csv scaled by TOOL_SCALE to the organizers' machine.
+  measured  designs the script does not cover: repro/data/preopt.csv metrics,
+            RSZ runtimes from repro/data/baseline.csv scaled by TOOL_SCALE /
+            FLOW_SCALE, displacement 0.
+Every contest row's TNS is checked against our own pre_opt measurement of the
+same Benchmarks/ folder, to catch a wrong name mapping.
 The script is parsed, not executed.
 """
 import argparse
 import ast
 import csv
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from score import CONTEST_TO_BENCH  # noqa: E402
 COLS = ["design", "source", "tns", "dyn_power_mw", "leak_power_mw",
         "cap_over_sum", "slew_over_sum", "fanout_over_sum",
         "max_gr_overflow", "total_gr_overflow", "tool_runtime", "flow_runtime", "avg_disp"]
-TOOL_SCALE, FLOW_SCALE = 1.30, 1.25
+# TOOL_SCALE: organizers' RSZ tool runtime / ours, median over the 8 public designs.
+# FLOW_SCALE: fitted to the leaderboard before the contest flow runtimes were known.
+TOOL_SCALE, FLOW_SCALE = 1.42, 1.25
 
 
 def contest_values(path):
@@ -42,7 +52,7 @@ def main():
     ap.add_argument("-o", "--out", default=str(HERE / "data/reference.csv"))
     a = ap.parse_args()
 
-    contest = contest_values(a.contest_script)
+    contest = {CONTEST_TO_BENCH.get(k, k): v for k, v in contest_values(a.contest_script).items()}
     pre = {r["design"]: r for r in csv.DictReader(open(HERE / "data/preopt.csv"))}
     base = {r["design"]: r for r in csv.DictReader(open(HERE / "data/baseline.csv"))}
     designs = [r["design"] for r in csv.DictReader(open(HERE / "designs.tsv"), delimiter="\t")]
@@ -51,12 +61,20 @@ def main():
     for d in designs:
         if d in contest:
             c = contest[d]
-            rows.append({"design": d, "source": "contest", "tns": c["tns"],
-                         "dyn_power_mw": c["dpower"] / 1e9, "leak_power_mw": c["lpower"] / 1e9,  # pW -> mW
-                         **{k: c[k] for k in ("cap_over_sum", "slew_over_sum", "fanout_over_sum",
-                                              "max_gr_overflow", "total_gr_overflow",
-                                              "tool_runtime", "flow_runtime")},
-                         "avg_disp": c["displacement"]})
+            if d in pre and pre[d]["legal"] == "1":
+                ours = float(pre[d]["tns"])
+                if abs(c["tns"] - ours) > 0.01 * abs(ours):
+                    raise SystemExit(f"{d}: contest TNS0 {c['tns']} != our pre_opt {ours}: wrong name mapping?")
+            row = {"design": d, "source": "contest", "tns": c["tns"],
+                   "dyn_power_mw": c["dpower"] / 1e9, "leak_power_mw": c["lpower"] / 1e9,  # pW -> mW
+                   **{k: c[k] for k in ("cap_over_sum", "slew_over_sum", "fanout_over_sum",
+                                        "max_gr_overflow", "total_gr_overflow",
+                                        "tool_runtime", "flow_runtime")},
+                   "avg_disp": c["displacement"]}
+            if not row["tool_runtime"]:
+                row["tool_runtime"] = round(float(base[d]["tool_runtime"]) * TOOL_SCALE, 1)
+                row["source"] = "contest+tool_est"
+            rows.append(row)
         elif d in pre and d in base:
             p = pre[d]
             rows.append({"design": d, "source": "measured",

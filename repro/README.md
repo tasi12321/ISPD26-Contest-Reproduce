@@ -41,7 +41,8 @@ repro/evaluate_solution.sh ariane_v2 my.def my.v results/mytool/ariane_v2 812
 python3 repro/score.py collect results/mytool -o mytool.csv
 python3 repro/score.py score mytool.csv              # 預設 --ref repro/data/reference.csv
 
-# 重新產生基準表（cal_total_score.py 來自 github.com/ISPD26/ISPD26-Contest 的 solution/test/）
+# 重新產生基準表（cal_total_score.py 來自 github.com/ISPD26/ISPD26-Contest
+# 開發分支的 solution/test/，含 h1/h2）
 python3 repro/make_reference.py path/to/cal_total_score.py
 ```
 
@@ -52,22 +53,27 @@ python3 repro/make_reference.py path/to/cal_total_score.py
 
 - 8 個公開設計（`source=contest`）：直接用該腳本的值，包括 pre_opt 指標、官方機器的 RSZ
   runtime，以及基準位移。
-- 4 個 h1/h2 設計（`source=measured`）：腳本裡沒有，改用本機量測的 pre_opt，RSZ runtime 乘上
-  1.30（tool）/ 1.25（flow）換算到官方機器。
+- 4 個 h1/h2 設計（`source=contest+tool_est`）：用 開發分支（b7fbb9f）的同一個
+  腳本，它補上了 pre_opt 指標與官方 flow runtime。tool runtime 在腳本中是 0（直接用會除以零），
+  改用本機 RSZ tool runtime × 1.42，也就是 8 個公開設計中官方與本機比值的中位數。
+- 腳本裡完全沒有的設計會標 `source=measured`，用本機量測值。
 
 以 `calibrate.py` 對 README 的 36 列公開數據比對：
 
 - 36 列誤差 RMS 0.22 分，最大 0.67。
 - 8 個公開設計中，Team31 與 Team29 的誤差都 ≤ 0.02（只剩四捨五入）。
   Team33 固定少 0.15～0.3 分，原因不明。
-- h1/h2 設計的誤差 RMS 0.34，來自估計的 runtime。
+- h1/h2 設計的誤差 RMS 0.35，最大 0.74。用公開分數反推 tool runtime 也只能降到 ±0.15～0.4，
+  而且 bsg_chip_h1 會得出不合理的 25660 s，所以維持 × 1.42 的估計。
 - RSZ 自己的總分是 1106.81，README 公布 1107.55。
 
 比對中的發現：
 
 1. **README 的 h1 / h2 標籤是反的（ariane 與 bsg_chip 都是）**：排行榜的 `ariane_h1` 對應
    `Benchmarks/ariane_h2`（TCP_850），`bsg_chip_h1` 對應 `Benchmarks/bsg_chip_h2`（TCP_1250），
-   反之亦然。交換後誤差從 7–22 分降到 < 1。`calibrate.py` 的 `LABEL_MAP` 已處理。
+   反之亦然。交換後誤差從 7–22 分降到 < 1。develop 分支的腳本也是用比賽的名稱，
+   它的 `ariane_h1` 的 TNS0 −45407.98 就是 `Benchmarks/ariane_h2`。對照表放在
+   `score.py` 的 `CONTEST_TO_BENCH`；`make_reference.py` 會用本機 pre_opt TNS 檢查對應是否正確。
 2. **aes_cipher_top_v2、jpeg_encoder_v2 的基準和本機量測不同**：
    - 本機 aes_cipher_top_v2：TNS −226.54、dyn power 231.9 mW
    - 腳本 aes_cipher_top_v2：TNS −109.51、dyn power 305.9 mW
