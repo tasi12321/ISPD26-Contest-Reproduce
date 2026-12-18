@@ -8,30 +8,27 @@ columns of the README leaderboard tables (see TABLE_COLS).
       Turn run directories made by repro/run_flow.sh (metrics.csv, plus the
       output DEF for displacement) into a metric table. For `eval` runs, put
       the tool's own runtime in seconds in <run_dir>/tool_runtime.txt.
-  score    table.csv --preopt pre.csv --baseline base.csv
+  score    table.csv [--ref repro/data/reference.csv]
       Per-design score and the weighted total.
 
-Formula (per design):
+Formula (per design), as in solution/test/cal_total_score.py of
+github.com/ISPD26/ISPD26-Contest; index 0 = the reference row of
+repro/data/reference.csv (pre_opt metrics, RSZ runtimes, reference displacement):
   S_PPA = w_tns*(TNS-TNS0)/|TNS0+e| + w_dp*(DP0-DP)/DP0 + w_lp*(LP0-LP)/LP0
   P_ERC = sum_k w_k*(V_k-V_k0)/(V_k0+e)          k = slew, cap, fanout
-  R     = w_tool*(t-tB)/tB + w_flow*(f-fB)/fB
-  P_dis = w_dis*(D-DB)/(DB+e)
-  P_ov  = w_max*(Omax-Tmax)/(Tmax+e) + w_tot*(Otot-Ttot)/(Ttot+e)
+  R     = w_tool*(t-t0)/t0 + w_flow*(f-f0)/f0
+  P_dis = w_dis*(D-D0)/(D0+e)                     only when D0 > 0 (see below)
+  P_ov  = w_max*(Omax-Omax0)/(Omax0+e) + w_tot*(Otot-Otot0)/(Otot0+e)
   score = S_PPA - P_ERC - R - P_dis - P_ov
   total = sum(multiplier * score)     multiplier: 1.2 ariane*, 1.5 bsg_chip*
-Index 0 = pre_opt (the input contest.def); B = OpenROAD RSZ baseline flow.
+With e = 1e-8, any overflow (or ERC violation) where the reference has none
+costs ~1e8 per unit, as in the script.
 
-Profiles (--profile):
-  pdf          the formula exactly as written in the PDF.
-  leaderboard  (default) calibrated against the published final leaderboard
-               with repro/calibrate.py: no displacement penalty (all published
-               teams have D <= 0.66 um and show none; the PDF says only movement
-               beyond a threshold is penalised), and baseline runtimes scaled by
-               1.30 (tool) / 1.25 (flow) to the organizers' machine. Reproduces
-               21 of 24 published non-bsg rows within 0.35 rms (aes_cipher_top_v2
-               is the unexplained outlier). The runtime scales are relative to
-               repro/data/baseline.csv, which was measured with 6 jobs in parallel.
-Individual constants can be overridden with --params JSON.
+P_dis: the script divides by D0 + e also when D0 = 0, which would cost
+~0.5e8 per um, yet the published scores of teams with D up to 0.66 um show no
+penalty on those designs. So the term is applied only where D0 > 0
+(aes_cipher_top_v2, jpeg_encoder_v2), which matches the leaderboard.
+Constants can be overridden with --params JSON.
 """
 import argparse
 import csv
@@ -50,28 +47,20 @@ TABLE_COLS = ["design", "legal", "tns", "dyn_power_mw", "leak_power_mw",
               "max_gr_overflow", "total_gr_overflow",
               "tool_runtime", "flow_runtime", "avg_disp"]
 
-PARAMS_PDF = {
+PARAMS = {
     "w_tns": 80, "w_dpower": 40, "w_lpower": 40,
     "w_slew": 0.001, "w_cap": 10, "w_fanout": 1,
     "w_flow_runtime": 1, "w_tool_runtime": 0.5,
     "w_max_overflow": 1, "w_total_overflow": 1, "w_dis": 0.5,
-    "eps": 1e-9,
-    # Overflow thresholds; the PDF does not give values.
-    "max_overflow_thr": 0.0, "total_overflow_thr": 0.0,
-    # Multipliers applied to the baseline tool / flow runtimes.
-    "baseline_tool_runtime_scale": 1.0, "baseline_flow_runtime_scale": 1.0,
+    "eps": 1e-8,
     # Illegal / non-equivalent solutions score 0 here (CHC = 0). The contest
     # instead used 1.01 * the worst score among all teams, which needs the
     # other teams' results.
 }
-PARAMS_LEADERBOARD = {**PARAMS_PDF, "w_dis": 0.0,
-                      "baseline_tool_runtime_scale": 1.30, "baseline_flow_runtime_scale": 1.25}
-PROFILES = {"pdf": PARAMS_PDF, "leaderboard": PARAMS_LEADERBOARD}
-PARAMS = PARAMS_LEADERBOARD
 
 
-def get_params(profile="leaderboard", params_file=None):
-    p = dict(PROFILES[profile])
+def get_params(params_file=None):
+    p = dict(PARAMS)
     if params_file:
         p.update(json.loads(Path(params_file).read_text()))
     return p
@@ -164,37 +153,35 @@ def read_table(path):
     with open(path) as f:
         rows = {}
         for r in csv.DictReader(f):
-            rows[r["design"]] = {k: (float(v) if k != "design" and v not in ("", None) else v)
+            rows[r["design"]] = {k: (float(v) if k not in ("design", "source") and v not in ("", None) else v)
                                  for k, v in r.items()}
         return rows
 
 
-def design_score(s, pre, base, p):
-    """Return (score, terms dict). s, pre, base: metric rows."""
+def design_score(s, ref, p):
+    """Return (score, terms dict). s: solution metric row; ref: reference row."""
     e = p["eps"]
 
     def rel(v, v0):  # (v - v0) / (v0 + eps)
         return (v - v0) / (v0 + e)
 
     t = {}
-    t["d_tns"] = (s["tns"] - pre["tns"]) / abs(pre["tns"] + e)
-    t["d_dpower"] = (pre["dyn_power_mw"] - s["dyn_power_mw"]) / pre["dyn_power_mw"]
-    t["d_lpower"] = (pre["leak_power_mw"] - s["leak_power_mw"]) / pre["leak_power_mw"]
+    t["d_tns"] = (s["tns"] - ref["tns"]) / abs(ref["tns"] + e)
+    t["d_dpower"] = (ref["dyn_power_mw"] - s["dyn_power_mw"]) / ref["dyn_power_mw"]
+    t["d_lpower"] = (ref["leak_power_mw"] - s["leak_power_mw"]) / ref["leak_power_mw"]
     t["S_PPA"] = p["w_tns"] * t["d_tns"] + p["w_dpower"] * t["d_dpower"] + p["w_lpower"] * t["d_lpower"]
-    t["P_ERC"] = (p["w_slew"] * rel(s["slew_over_sum"], pre["slew_over_sum"])
-                  + p["w_cap"] * rel(s["cap_over_sum"], pre["cap_over_sum"])
-                  + p["w_fanout"] * rel(s["fanout_over_sum"], pre["fanout_over_sum"]))
-    tB = base["tool_runtime"] * p["baseline_tool_runtime_scale"]
+    t["P_ERC"] = (p["w_slew"] * rel(s["slew_over_sum"], ref["slew_over_sum"])
+                  + p["w_cap"] * rel(s["cap_over_sum"], ref["cap_over_sum"])
+                  + p["w_fanout"] * rel(s["fanout_over_sum"], ref["fanout_over_sum"]))
     if s.get("tool_runtime") in ("", None):
-        print(f"score: no tool_runtime for {base.get('design')}: tool runtime term set to 0",
+        print(f"score: no tool_runtime for {ref.get('design')}: tool runtime term set to 0",
               file=sys.stderr)
-        s = {**s, "tool_runtime": tB}
-    fB = base["flow_runtime"] * p["baseline_flow_runtime_scale"]
-    t["R"] = (p["w_tool_runtime"] * (s["tool_runtime"] - tB) / tB
-              + p["w_flow_runtime"] * (s["flow_runtime"] - fB) / fB)
-    t["P_dis"] = p["w_dis"] * rel(s["avg_disp"], base["avg_disp"])
-    t["P_overflow"] = (p["w_max_overflow"] * rel(s["max_gr_overflow"], p["max_overflow_thr"])
-                       + p["w_total_overflow"] * rel(s["total_gr_overflow"], p["total_overflow_thr"]))
+        s = {**s, "tool_runtime": ref["tool_runtime"]}
+    t["R"] = (p["w_tool_runtime"] * (s["tool_runtime"] - ref["tool_runtime"]) / ref["tool_runtime"]
+              + p["w_flow_runtime"] * (s["flow_runtime"] - ref["flow_runtime"]) / ref["flow_runtime"])
+    t["P_dis"] = p["w_dis"] * rel(s["avg_disp"], ref["avg_disp"]) if ref["avg_disp"] > 0 else 0.0
+    t["P_overflow"] = (p["w_max_overflow"] * rel(s["max_gr_overflow"], ref["max_gr_overflow"])
+                       + p["w_total_overflow"] * rel(s["total_gr_overflow"], ref["total_gr_overflow"]))
     score = t["S_PPA"] - t["P_ERC"] - t["R"] - t["P_dis"] - t["P_overflow"]
     if not s.get("legal", 1):
         score = 0.0
@@ -202,19 +189,18 @@ def design_score(s, pre, base, p):
 
 
 def cmd_score(a):
-    p = get_params(a.profile, a.params)
+    p = get_params(a.params)
     designs = load_designs()
-    sol, pre, base = read_table(a.table), read_table(a.preopt), read_table(a.baseline)
+    sol, ref = read_table(a.table), read_table(a.ref)
     total = 0.0
     out_rows = []
     for d, info in designs.items():
         if d not in sol:
             continue
-        missing = [n for n, tb in (("preopt", pre), ("baseline", base)) if d not in tb]
-        if missing:
-            print(f"score: {d}: no {'/'.join(missing)} row, skipped", file=sys.stderr)
+        if d not in ref:
+            print(f"score: {d}: no reference row, skipped", file=sys.stderr)
             continue
-        sc, t = design_score(sol[d], pre[d], base[d], p)
+        sc, t = design_score(sol[d], ref[d], p)
         mult = float(info["multiplier"])
         total += mult * sc
         out_rows.append({"design": d, "multiplier": mult, "score": round(sc, 2),
@@ -234,9 +220,8 @@ def main():
     c.set_defaults(func=cmd_collect)
     s = sub.add_parser("score", help="metric table -> scores")
     s.add_argument("table")
-    s.add_argument("--preopt", default=str(REPO / "repro/data/preopt.csv"))
-    s.add_argument("--baseline", default=str(REPO / "repro/data/baseline.csv"))
-    s.add_argument("--profile", choices=sorted(PROFILES), default="leaderboard")
+    s.add_argument("--ref", default=str(REPO / "repro/data/reference.csv"),
+                   help="reference table (repro/make_reference.py)")
     s.add_argument("--params", help="JSON file overriding individual constants")
     s.set_defaults(func=cmd_score)
     a = ap.parse_args()
