@@ -12,8 +12,13 @@ Sources, recorded per row in the `source` column:
             the contest's names, see score.CONTEST_TO_BENCH) but with
             tool_runtime 0. For aes_cipher_top_v2 and jpeg_encoder_v2 the values
             differ from our own pre_opt measurement.
-  +tool_est the contest row has no tool runtime: the RSZ tool runtime from
-            repro/data/baseline.csv scaled by TOOL_SCALE to the organizers' machine.
+  +runtime_fit  the 4 hidden designs: tool runtime 0 and flow runtimes that
+            do not fit the leaderboard in that script, so both RSZ runtimes come
+            from RUNTIME_FIT: least squares on the three teams' published scores
+            (python3 repro/calibrate.py --fit-runtime). The same fit recovers the
+            script's runtimes of the 8 public designs to within 0.5 s/4%.
+  +tool_est any other contest row without a tool runtime: the RSZ tool runtime
+            from repro/data/baseline.csv scaled by TOOL_SCALE.
   measured  designs the script does not cover: repro/data/preopt.csv metrics,
             RSZ runtimes from repro/data/baseline.csv scaled by TOOL_SCALE /
             FLOW_SCALE, displacement 0.
@@ -36,6 +41,10 @@ COLS = ["design", "source", "tns", "dyn_power_mw", "leak_power_mw",
 # TOOL_SCALE: organizers' RSZ tool runtime / ours, median over the 8 public designs.
 # FLOW_SCALE: fitted to the leaderboard before the contest flow runtimes were known.
 TOOL_SCALE, FLOW_SCALE = 1.42, 1.25
+# Benchmarks/ folder name -> (tool, flow) RSZ runtime in s, fitted to the
+# leaderboard with displacement penalised as in score.py (fit residuals <= 0.08).
+RUNTIME_FIT = {"ariane_h1": (1171.5, 63.7), "ariane_h2": (909.0, 60.0),
+               "bsg_chip_h1": (3182.0, 1057.2), "bsg_chip_h2": (1789.9, 509.8)}
 
 
 def contest_values(path):
@@ -71,7 +80,10 @@ def main():
                                         "max_gr_overflow", "total_gr_overflow",
                                         "tool_runtime", "flow_runtime")},
                    "avg_disp": c["displacement"]}
-            if not row["tool_runtime"]:
+            if d in RUNTIME_FIT:
+                row["tool_runtime"], row["flow_runtime"] = RUNTIME_FIT[d]
+                row["source"] = "contest+runtime_fit"
+            elif not row["tool_runtime"]:
                 row["tool_runtime"] = round(float(base[d]["tool_runtime"]) * TOOL_SCALE, 1)
                 row["source"] = "contest+tool_est"
             rows.append(row)

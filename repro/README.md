@@ -48,24 +48,25 @@ python3 repro/make_reference.py path/to/cal_total_score.py
 
 ## 算分與已知差異
 
-公式照 [ISPD26/ISPD26-Contest](https://github.com/ISPD26/ISPD26-Contest) 的
-`solution/test/cal_total_score.py`（b5ae2c1），權重同 PDF 3.3 節。基準值放在 `data/reference.csv`：
+公式以 [ISPD26/ISPD26-Contest](https://github.com/ISPD26/ISPD26-Contest) 的
+`solution/test/cal_total_score.py` 為起點，權重同 PDF 3.3 節。注意這是參賽隊伍寫的腳本，不是主辦單位的；
+和公開排行榜對不上的地方已依排行榜修正（見下方第 3 點）。基準值放在 `data/reference.csv`：
 
-- 8 個公開設計（`source=contest`）：直接用該腳本的值，包括 pre_opt 指標、官方機器的 RSZ
-  runtime，以及基準位移。
-- 4 個 h1/h2 設計（`source=contest+tool_est`）：用 開發分支（b7fbb9f）的同一個
-  腳本，它補上了 pre_opt 指標與官方 flow runtime。tool runtime 在腳本中是 0（直接用會除以零），
-  改用本機 RSZ tool runtime × 1.42，也就是 8 個公開設計中官方與本機比值的中位數。
+- 8 個公開設計（`source=contest`）：用 main 分支（b5ae2c1）腳本的值，包括 pre_opt 指標、
+  官方機器的 RSZ runtime，以及基準位移。
+- 4 個 h1/h2 設計（`source=contest+runtime_fit`）：pre_opt 指標用 開發分支
+  （b7fbb9f）的腳本。該腳本的 tool runtime 是 0（直接用會除以零），flow runtime 也和排行榜
+  對不上，所以兩個 RSZ runtime 都改用 `calibrate.py --fit-runtime` 從三隊公開分數反推的值
+  （`make_reference.py` 的 `RUNTIME_FIT`）。用同樣方法反推 8 個公開設計，能還原腳本中的
+  runtime（誤差 ≤ 4%），所以這個方法可信。
 - 腳本裡完全沒有的設計會標 `source=measured`，用本機量測值。
 
 以 `calibrate.py` 對 README 的 36 列公開數據比對：
 
-- 36 列誤差 RMS 0.22 分，最大 0.67。
-- 8 個公開設計中，Team31 與 Team29 的誤差都 ≤ 0.02（只剩四捨五入）。
-  Team33 固定少 0.15～0.3 分，原因不明。
-- h1/h2 設計的誤差 RMS 0.35，最大 0.74。用公開分數反推 tool runtime 也只能降到 ±0.15～0.4，
-  而且 bsg_chip_h1 會得出不合理的 25660 s，所以維持 × 1.42 的估計。
-- RSZ 自己的總分是 1106.81，README 公布 1107.55。
+- 36 列誤差 RMS 0.004 分，最大 0.02，只剩四捨五入。
+- RSZ 自己的總分是 1106.64，README 公布 1107.55，差 0.91。RSZ 的 runtime 項依定義是 0，
+  所以這個差距不是 runtime 造成的。位移只佔 −0.17，而且方向相反。剩下的應該是本機 RSZ 跑出的
+  TNS / power 和官方那次不同。README 只公布總分，無法再細分。
 
 比對中的發現：
 
@@ -82,9 +83,10 @@ python3 repro/make_reference.py path/to/cal_total_score.py
      官方基準應該是另外產生的。
    - 腳本基準的 overflow 是 0.01、fanout 是 0.01，所以 overflow 為 0 的解會多拿 +2 分、
      fanout 項 −1。
-3. **位移懲罰只在基準位移 > 0 時計算**：腳本的分母是 D0 + 1e-8，D0 = 0 時每 µm 扣約 5e7 分。
-   但公開隊伍位移最多 0.66 µm，在這些設計上都沒被扣分。所以 `score.py` 只在 D0 > 0 時計算，
-   也就是只有 aes_cipher_top_v2（0.3131）和 jpeg_encoder_v2（0.0606）。這和排行榜一致。
+3. **位移懲罰：基準位移為 0 時是 0.5 × D**：腳本的分母是 D0 + 1e-8，D0 = 0 時每 µm 會扣約
+   5e7 分，但公開分數沒有這樣扣。三隊在 8 個公開設計上的誤差，原本都剛好是 −0.5 × D（D 以 µm 計），
+   Team33 的位移較大（0.3～0.6 µm），所以原本固定少 0.15～0.3 分。改成 D0 = 0 時扣 0.5 × D、
+   D0 > 0 時照腳本 0.5 × (D − D0) / D0 之後，24 列全部吻合。
 4. **overflow / ERC 違規在基準為 0 時懲罰極大**：一樣因為分母是 1e-8，照腳本保留。
 5. **runtime**：本機比官方機器快（各設計 1.0～2.35 倍不等）。用本機時間算分會多拿一點 R 分，
    RSZ 在本機約 +0.3 分。

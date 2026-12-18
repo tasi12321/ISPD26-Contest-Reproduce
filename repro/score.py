@@ -11,13 +11,14 @@ columns of the README leaderboard tables (see TABLE_COLS).
   score    table.csv [--ref repro/data/reference.csv]
       Per-design score and the weighted total.
 
-Formula (per design), as in solution/test/cal_total_score.py of
-github.com/ISPD26/ISPD26-Contest; index 0 = the reference row of
+Formula (per design), from solution/test/cal_total_score.py of
+github.com/ISPD26/ISPD26-Contest (a contestant's script, not the organizers'),
+adjusted where it disagrees with the published leaderboard; index 0 = the reference row of
 repro/data/reference.csv (pre_opt metrics, RSZ runtimes, reference displacement):
   S_PPA = w_tns*(TNS-TNS0)/|TNS0+e| + w_dp*(DP0-DP)/DP0 + w_lp*(LP0-LP)/LP0
   P_ERC = sum_k w_k*(V_k-V_k0)/(V_k0+e)          k = slew, cap, fanout
   R     = w_tool*(t-t0)/t0 + w_flow*(f-f0)/f0
-  P_dis = w_dis*(D-D0)/(D0+e)                     only when D0 > 0 (see below)
+  P_dis = w_dis*(D-D0)/(D0+e) if D0 > 0, else w_dis*D   (D in um, see below)
   P_ov  = w_max*(Omax-Omax0)/(Omax0+e) + w_tot*(Otot-Otot0)/(Otot0+e)
   score = S_PPA - P_ERC - R - P_dis - P_ov
   total = sum(multiplier * score)     multiplier: 1.2 ariane*, 1.5 bsg_chip*
@@ -25,9 +26,8 @@ With e = 1e-8, any overflow (or ERC violation) where the reference has none
 costs ~1e8 per unit, as in the script.
 
 P_dis: the script divides by D0 + e also when D0 = 0, which would cost
-~0.5e8 per um, yet the published scores of teams with D up to 0.66 um show no
-penalty on those designs. So the term is applied only where D0 > 0
-(aes_cipher_top_v2, jpeg_encoder_v2), which matches the leaderboard.
+~0.5e8 per um. The published scores instead show exactly w_dis * D on those
+designs (all 24 public-design rows of the three teams match to 0.02 with it).
 Constants can be overridden with --params JSON.
 """
 import argparse
@@ -185,7 +185,9 @@ def design_score(s, ref, p):
         s = {**s, "tool_runtime": ref["tool_runtime"]}
     t["R"] = (p["w_tool_runtime"] * (s["tool_runtime"] - ref["tool_runtime"]) / ref["tool_runtime"]
               + p["w_flow_runtime"] * (s["flow_runtime"] - ref["flow_runtime"]) / ref["flow_runtime"])
-    t["P_dis"] = p["w_dis"] * rel(s["avg_disp"], ref["avg_disp"]) if ref["avg_disp"] > 0 else 0.0
+    # D0 = 0: the published scores show a penalty of w_dis * D (D in um), not
+    # w_dis * D / eps as a literal (D - D0) / (D0 + eps) would give.
+    t["P_dis"] = p["w_dis"] * (rel(s["avg_disp"], ref["avg_disp"]) if ref["avg_disp"] > 0 else s["avg_disp"])
     t["P_overflow"] = (p["w_max_overflow"] * rel(s["max_gr_overflow"], ref["max_gr_overflow"])
                        + p["w_total_overflow"] * rel(s["total_gr_overflow"], ref["total_gr_overflow"]))
     score = t["S_PPA"] - t["P_ERC"] - t["R"] - t["P_dis"] - t["P_overflow"]
